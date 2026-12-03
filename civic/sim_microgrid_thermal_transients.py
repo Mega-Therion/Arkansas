@@ -233,7 +233,7 @@ def main():
     print("  [✓] Summer Simulation PASSED: EC fans trim excess thermal load; zero aquifer evaporation.")
 
     # 3. Export Simulation Results to JSON Artifact
-    output_dir = Path("/home/mega/Chyren/3_research/Projects/Arkansas/civic/analysis")
+    output_dir = Path("/home/mega/Chyren/chyren/3_research/Projects/Arkansas/civic/analysis")
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / "sim_microgrid_thermal_transients_results.json"
     payload = {
