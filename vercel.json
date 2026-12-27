@@ -15,7 +15,7 @@
       ]
     },
     {
-      "source": "/(favicon\.svg|apple-touch-icon\.png|og-card\.png)",
+      "source": "/favicon.svg",
       "headers": [
         {
           "key": "Cache-Control",
@@ -24,7 +24,25 @@
       ]
     },
     {
-      "source": "/robots\.txt",
+      "source": "/apple-touch-icon.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/og-card.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/robots.txt",
       "headers": [
         {
           "key": "Cache-Control",
