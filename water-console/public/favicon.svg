@@ -1,0 +1,6 @@
+<!-- SEAL_APPROVED=false: geometric Diamond Foundation placeholder -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#152921"/>
+  <polygon points="16,4 28,16 16,28 4,16" fill="none" stroke="#DFBA6A" stroke-width="2.2"/>
+  <polygon points="16,10 22,16 16,22 10,16" fill="#6AC09C"/>
+</svg>

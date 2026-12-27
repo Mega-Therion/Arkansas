@@ -120,3 +120,54 @@ test("history drops the sentinel", () => {
     [3, null],
   );
 });
+
+test("siteFromHash rejects empty or non-numeric station ids", () => {
+  assert.equal(siteFromHash(""), null);
+  assert.equal(siteFromHash("#other=12345678"), null);
+  assert.equal(siteFromHash("#site=123"), null);
+  assert.equal(siteFromHash("#site=07356000"), "07356000");
+});
+
+test("filterStations combines query, county, and HUC prefix cleanly", () => {
+  const rows: Station[] = [
+    {
+      siteId: "07356000",
+      name: "Ouachita River near Mount Ida, AR",
+      lat: 34.61,
+      lon: -93.7,
+      valueCfs: 420,
+      unit: "ft3/s",
+      observedAt: "2026-12-27T12:00:00-06:00",
+      qualifiers: ["P"],
+      tz: "CST",
+      countyCd: "05097",
+      hucCd: "08040101",
+    },
+    {
+      siteId: "07055646",
+      name: "Buffalo River near Boxley, AR",
+      lat: 35.93,
+      lon: -93.4,
+      valueCfs: 85,
+      unit: "ft3/s",
+      observedAt: "2026-12-27T12:00:00-06:00",
+      qualifiers: ["P"],
+      tz: "CST",
+      countyCd: "05101",
+      hucCd: "11010005",
+    },
+  ];
+  assert.equal(filterStations(rows, "ouachita", "05097", "0804").length, 1);
+  assert.equal(filterStations(rows, "ouachita", "05101", "").length, 0);
+  assert.equal(filterStations(rows, "", "", "1101")[0]?.siteId, "07055646");
+});
+
+test("storyFromHistory returns null when fewer than one numeric day exists", () => {
+  assert.equal(storyFromHistory([]), null);
+  assert.equal(storyFromHistory([{ t: "2026-12-27T00:00:00Z", valueCfs: null }]), null);
+});
+
+test("parseInventory handles empty or malformed payload safely", () => {
+  assert.deepEqual(parseInventory({}), []);
+  assert.deepEqual(parseInventory({ value: {} }), []);
+});
