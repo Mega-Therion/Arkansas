@@ -181,6 +181,7 @@ export function OrchardHero({
                   tabIndex={0}
                   role="button"
                   aria-label={node.label}
+                  aria-pressed={isSelected}
                   onMouseEnter={() => setActiveNode(node.id)}
                   onMouseLeave={() => setActiveNode(null)}
                   onFocus={() => setActiveNode(node.id)}
@@ -189,7 +190,9 @@ export function OrchardHero({
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      setActiveNode(node.id);
+                      setActiveNode((cur) => (cur === node.id ? null : node.id));
+                    } else if (e.key === "Escape") {
+                      setActiveNode(null);
                     }
                   }}
                 >
@@ -214,7 +217,7 @@ export function OrchardHero({
               r="16"
             />
           </svg>
-          <div className="plate-caption mono">
+          <div className="plate-caption mono" aria-live="polite">
             {activeMeta ? (
               <span>● {activeMeta.label}</span>
             ) : (

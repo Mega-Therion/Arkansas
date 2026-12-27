@@ -88,6 +88,6 @@ jobs:
       - name: Type-check and build production bundle
         working-directory: water-console
         run: npm run build
-      - name: Block vulnerable production dependencies
+      - name: Block vulnerable dependencies (prod and dev)
         working-directory: water-console
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --audit-level=high

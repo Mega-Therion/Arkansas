@@ -403,7 +403,8 @@ a:hover {
 }
 
 .btn-sm {
-  padding: 6px 11px;
+  padding: 7px 12px;
+  min-height: 36px;
   font-size: 0.85rem;
   border-radius: 8px;
 }
@@ -454,9 +455,25 @@ a:hover {
   color: var(--pine-mid);
   text-decoration: underline;
   text-underline-offset: 3px;
-  padding: 2px 4px;
+  padding: 6px 6px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
   cursor: pointer;
   font-weight: 600;
+}
+
+.ext-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 0;
+}
+
+.scrub-range {
+  width: 100%;
+  margin-top: 4px;
+  min-height: 36px;
 }
 
 .texty:hover {
@@ -557,6 +574,7 @@ a:hover {
   background: var(--paper-alt);
 }
 
+.list button[aria-current="true"],
 .list button[aria-selected="true"] {
   background: var(--mint);
   box-shadow: inset 4px 0 0 var(--pine-mid);

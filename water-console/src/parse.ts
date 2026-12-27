@@ -1,5 +1,3 @@
-export const MISSING_SENTINEL = -999999;
-
 export type Station = {
   siteId: string;
   name: string;
@@ -14,71 +12,64 @@ export type Station = {
   hucCd: string | null;
 };
 
-type IvPayload = {
-  value?: {
-    timeSeries?: Array<{
-      sourceInfo?: {
-        siteName?: string;
-        siteCode?: Array<{ value?: string }>;
-        timeZoneInfo?: { defaultTimeZone?: { zoneAbbreviation?: string } };
-        geoLocation?: {
-          geogLocation?: { latitude?: number; longitude?: number };
-        };
-        siteProperty?: Array<{ name?: string; value?: string }>;
-      };
-      variable?: { unit?: { unitCode?: string } };
-      values?: Array<{
-        value?: Array<{
-          value?: string;
-          dateTime?: string;
-          qualifiers?: string[];
-        }>;
-      }>;
-    }>;
+type UsgsProperty = { name?: string; value?: string };
+type UsgsValue = { value?: string; dateTime?: string; qualifiers?: string[] };
+type UsgsSeries = {
+  sourceInfo?: {
+    siteName?: string;
+    siteCode?: Array<{ value?: string }>;
+    geoLocation?: {
+      geogLocation?: { latitude?: number; longitude?: number };
+    };
+    siteProperty?: UsgsProperty[];
+    timeZoneInfo?: { defaultTimeZone?: { zoneAbbreviation?: string } };
   };
+  variable?: { unit?: { unitCode?: string } };
+  values?: Array<{ value?: UsgsValue[] }>;
 };
+
+export type IvPayload = { value?: { timeSeries?: UsgsSeries[] } };
+
+const SENTINEL = -999999;
 
 export function numericOrMissing(raw: string | undefined): number | null {
   if (raw == null || raw.trim() === "") return null;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n === MISSING_SENTINEL) return null;
+  if (!Number.isFinite(n) || n <= SENTINEL) return null;
   return n;
 }
 
-function prop(
-  list: Array<{ name?: string; value?: string }> | undefined,
-  name: string,
-): string | null {
-  const hit = list?.find((item) => item.name === name);
-  return hit?.value ?? null;
+function prop(props: UsgsProperty[] | undefined, name: string): string | null {
+  return props?.find((p) => p.name === name)?.value ?? null;
 }
 
 export function parseInventory(payload: IvPayload): Station[] {
-  const series = payload.value?.timeSeries ?? [];
-  const byId = new Map<string, Station>();
-  for (const row of series) {
-    const info = row.sourceInfo;
-    const siteId = info?.siteCode?.[0]?.value;
+  const list = payload.value?.timeSeries ?? [];
+  const rows: Station[] = [];
+  for (const series of list) {
+    const siteId = series.sourceInfo?.siteCode?.[0]?.value;
     if (!siteId) continue;
-    const latest = row.values?.[0]?.value?.at(-1);
-    const lat = info?.geoLocation?.geogLocation?.latitude;
-    const lon = info?.geoLocation?.geogLocation?.longitude;
-    const station: Station = {
+    const latest = series.values?.[0]?.value?.at(-1);
+    const geo = series.sourceInfo?.geoLocation?.geogLocation;
+    const lat = typeof geo?.latitude === "number" ? geo.latitude : null;
+    const lon = typeof geo?.longitude === "number" ? geo.longitude : null;
+    rows.push({
       siteId,
-      name: info?.siteName ?? siteId,
-      lat: typeof lat === "number" ? lat : null,
-      lon: typeof lon === "number" ? lon : null,
+      name: series.sourceInfo?.siteName ?? siteId,
+      lat,
+      lon,
       valueCfs: numericOrMissing(latest?.value),
-      unit: row.variable?.unit?.unitCode ?? "ft3/s",
+      unit: series.variable?.unit?.unitCode ?? "ft3/s",
       observedAt: latest?.dateTime ?? null,
       qualifiers: latest?.qualifiers ?? [],
-      tz: info?.timeZoneInfo?.defaultTimeZone?.zoneAbbreviation ?? "",
-      countyCd: prop(info?.siteProperty, "countyCd"),
-      hucCd: prop(info?.siteProperty, "hucCd"),
-    };
-    byId.set(siteId, station);
+      tz:
+        series.sourceInfo?.timeZoneInfo?.defaultTimeZone?.zoneAbbreviation ??
+        "local",
+      countyCd: prop(series.sourceInfo?.siteProperty, "countyCd"),
+      hucCd: prop(series.sourceInfo?.siteProperty, "hucCd"),
+    });
   }
-  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function siteFromHash(hash: string): string | null {
@@ -142,4 +133,50 @@ export function storyFromHistory(
   const sorted = [...days].sort((a, b) => a.meanCfs - b.meanCfs);
   const mid = sorted[Math.floor(sorted.length / 2)];
   return { low: sorted[0], high: sorted[sorted.length - 1], mid };
+}
+
+export function freshestStation(rows: Station[]): Station | null {
+  let best: Station | null = null;
+  let bestMs = -Infinity;
+  for (const row of rows) {
+    if (!row.observedAt || row.valueCfs == null) continue;
+    const ms = Date.parse(row.observedAt);
+    if (Number.isNaN(ms)) continue;
+    if (ms > bestMs) {
+      bestMs = ms;
+      best = row;
+    }
+  }
+  return best;
+}
+
+const STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+export function formatRelativeAge(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): { label: string; isStale: boolean } {
+  if (!iso) return { label: "time not provided", isStale: false };
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return { label: "time not provided", isStale: false };
+  const diffMs = Math.max(0, nowMs - ms);
+  const mins = Math.floor(diffMs / 60_000);
+  const isStale = diffMs > STALE_THRESHOLD_MS;
+  if (mins < 1) return { label: "just now", isStale: false };
+  if (mins < 60) return { label: `${mins} min ago`, isStale };
+  const hours = Math.floor(mins / 60);
+  if (hours < 48) return { label: `${hours} hr ago`, isStale };
+  const days = Math.floor(hours / 24);
+  return { label: `${days} days ago`, isStale: true };
+}
+
+export function escapeCsvField(
+  value: string | number | null | undefined,
+): string {
+  if (value == null) return "";
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 }

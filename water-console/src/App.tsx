@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
 } from "react";
@@ -9,7 +10,10 @@ import { OrchardHero } from "./OrchardHero";
 import { StationMap } from "./StationMap";
 import { civicPages } from "./civic";
 import {
+  escapeCsvField,
   filterStations,
+  formatRelativeAge,
+  freshestStation,
   hasCoordinates,
   parseHistory,
   parseInventory,
@@ -21,6 +25,7 @@ import {
 
 const INVENTORY =
   "https://waterservices.usgs.gov/nwis/iv/?format=json&stateCd=AR&parameterCd=00060&siteStatus=active";
+const FETCH_TIMEOUT_MS = 15_000;
 
 function historyUrl(siteId: string, period: "P7D" | "P30D") {
   return `https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${siteId}&parameterCd=00060&period=${period}`;
@@ -45,10 +50,24 @@ function clockTime(iso: string | null | undefined) {
   });
 }
 
-async function getJson(url: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`USGS ${response.status}`);
-  return response.json();
+async function getJson(url: string, externalSignal?: AbortSignal) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const onAbort = () => controller.abort();
+  externalSignal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`USGS ${response.status}`);
+    return await response.json();
+  } catch (err) {
+    if (controller.signal.aborted && !externalSignal?.aborted) {
+      throw new Error("USGS request timed out");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onAbort);
+  }
 }
 
 function Chart({ points, unit }: { points: HistoryPoint[]; unit: string }) {
@@ -110,14 +129,27 @@ export function App() {
   const [showMap, setShowMap] = useState(false);
   const [period, setPeriod] = useState<"P7D" | "P30D">("P7D");
   const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [historyKey, setHistoryKey] = useState("");
+  const [historyReload, setHistoryReload] = useState(0);
   const [historyState, setHistoryState] = useState<
     "idle" | "loading" | "ready" | "error" | "stale"
   >("idle");
   const [compare, setCompare] = useState<string[]>([]);
   const [page, setPage] = useState<string | null>(null);
+  const [civicBody, setCivicBody] = useState<string | null>(null);
+  const [civicState, setCivicState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [scrub, setScrub] = useState(0);
   const [copied, setCopied] = useState(false);
+  const inventoryAbortRef = useRef<AbortController | null>(null);
+  const stationButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+
   const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      const saved = localStorage.getItem("ns-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // ignore storage errors
+    }
     if (
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-color-scheme: dark)").matches
@@ -126,6 +158,7 @@ export function App() {
     }
     return "light";
   });
+
   const [watch, setWatch] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("ns-watch") || "[]");
@@ -138,10 +171,14 @@ export function App() {
   });
 
   const load = useCallback(async () => {
+    inventoryAbortRef.current?.abort();
+    const controller = new AbortController();
+    inventoryAbortRef.current = controller;
     setStatus("loading");
     setError("");
     try {
-      const payload = await getJson(INVENTORY);
+      const payload = await getJson(INVENTORY, controller.signal);
+      if (controller.signal.aborted) return;
       const rows = parseInventory(payload);
       setStations(rows);
       setRetrievedAt(new Date().toISOString());
@@ -152,6 +189,7 @@ export function App() {
         else setUnknown(fromUrl);
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       setStatus("error");
       setError(err instanceof Error ? err.message : "Request failed");
     }
@@ -159,6 +197,9 @@ export function App() {
 
   useEffect(() => {
     void load();
+    return () => {
+      inventoryAbortRef.current?.abort();
+    };
   }, [load]);
 
   useEffect(() => {
@@ -173,6 +214,42 @@ export function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [stations]);
+
+  useEffect(() => {
+    if (!page) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setPage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [page]);
+
+  const civic = civicPages.find((item) => item.id === page) ?? null;
+
+  useEffect(() => {
+    if (!civic) {
+      setCivicBody(null);
+      setCivicState("idle");
+      return;
+    }
+    let cancelled = false;
+    setCivicState("loading");
+    setCivicBody(null);
+    civic
+      .load()
+      .then((text) => {
+        if (cancelled) return;
+        setCivicBody(text);
+        setCivicState("ready");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCivicState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [civic]);
 
   const visible = useMemo(
     () => filterStations(stations, query, county, huc),
@@ -194,47 +271,72 @@ export function App() {
     [stations],
   );
 
-  function choose(siteId: string) {
+  function choose(siteId: string, focusConsole = true) {
     setSelectedId(siteId);
     setUnknown(null);
     setCopied(false);
     const url = `${window.location.pathname}${window.location.search}#site=${siteId}`;
     window.history.replaceState(null, "", url);
-    document.getElementById("console")?.focus();
+    if (focusConsole) {
+      document.getElementById("console")?.focus();
+    }
   }
 
   useEffect(() => {
-    if (!selected) return;
-    let cancelled = false;
+    if (!selected) {
+      setHistory([]);
+      setHistoryKey("");
+      setHistoryState("idle");
+      setScrub(0);
+      return;
+    }
+    const reqKey = `${selected.siteId}:${period}`;
+    const isSameRequest = historyKey === reqKey;
+    const hadPointsForSameRequest = isSameRequest && history.length > 0;
+    if (!isSameRequest) {
+      setHistory([]);
+      setScrub(0);
+    }
+    const controller = new AbortController();
     setHistoryState("loading");
-    getJson(historyUrl(selected.siteId, period))
+    getJson(historyUrl(selected.siteId, period), controller.signal)
       .then((payload) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setHistory(parseHistory(payload));
+        setHistoryKey(reqKey);
         setHistoryState("ready");
       })
       .catch(() => {
-        if (cancelled) return;
-        setHistoryState(history.length ? "stale" : "error");
+        if (controller.signal.aborted) return;
+        setHistoryState(hadPointsForSameRequest ? "stale" : "error");
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [selected, period]);
+  }, [selected?.siteId, period, historyReload]);
 
   function onListKey(event: KeyboardEvent<HTMLUListElement>) {
     const ids = visible.map((row) => row.siteId);
     if (!ids.length) return;
-    const index = Math.max(0, ids.indexOf(selectedId ?? ""));
+    const activeEl = document.activeElement as HTMLElement | null;
+    const focusedId = activeEl?.dataset?.siteId ?? selectedId ?? ids[0];
+    const index = Math.max(0, ids.indexOf(focusedId));
+    let nextIndex = -1;
     if (event.key === "ArrowDown") {
-      event.preventDefault();
-      choose(ids[Math.min(ids.length - 1, index + 1)]);
+      nextIndex = Math.min(ids.length - 1, index + 1);
+    } else if (event.key === "ArrowUp") {
+      nextIndex = Math.max(0, index - 1);
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = ids.length - 1;
     }
-    if (event.key === "ArrowUp") {
+    if (nextIndex >= 0) {
       event.preventDefault();
-      choose(ids[Math.max(0, index - 1)]);
+      const nextId = ids[nextIndex];
+      choose(nextId, false);
+      stationButtonsRef.current.get(nextId)?.focus();
     }
-    if (event.key === "Enter" && ids[index]) choose(ids[index]);
   }
 
   function csv() {
@@ -243,7 +345,7 @@ export function App() {
       "site_id,name,value_cfs,unit,observed_at,timezone,qualifiers,retrieved_at,source";
     const line = [
       selected.siteId,
-      JSON.stringify(selected.name),
+      selected.name,
       selected.valueCfs ?? "",
       selected.unit,
       selected.observedAt ?? "",
@@ -251,35 +353,53 @@ export function App() {
       selected.qualifiers.join("|"),
       retrievedAt,
       sourceUrl(selected.siteId),
-    ].join(",");
-    const blob = new Blob([`${header}\n${line}\n`], { type: "text/csv" });
+    ]
+      .map((field) => escapeCsvField(field))
+      .join(",");
+    const blob = new Blob([`${header}\n${line}\n`], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = `${selected.siteId}-latest.csv`;
     a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   useEffect(() => {
-    localStorage.setItem("ns-watch", JSON.stringify(watch));
+    try {
+      localStorage.setItem("ns-watch", JSON.stringify(watch));
+    } catch {
+      // ignore storage errors
+    }
   }, [watch]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("ns-theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", theme === "dark" ? "#0e1714" : "#152921");
+    }
   }, [theme]);
 
   const compared = compare
     .map((id) => stations.find((row) => row.siteId === id))
     .filter(Boolean) as Station[];
   const story = storyFromHistory(history);
-  const freshest = [...stations]
-    .filter((row) => row.observedAt && row.valueCfs != null)
-    .sort((a, b) => (b.observedAt ?? "").localeCompare(a.observedAt ?? ""))[0];
-  const civic = civicPages.find((item) => item.id === page);
+  const freshest = useMemo(() => freshestStation(stations), [stations]);
   const numericHistory = history.filter((point) => point.valueCfs != null);
   const scrubPoint =
     numericHistory[Math.min(scrub, Math.max(0, numericHistory.length - 1))];
+  const selectedAge = selected ? formatRelativeAge(selected.observedAt) : null;
 
   const freshestLabel = freshest
-    ? `Freshest reading: ${freshest.siteId} at ${clockTime(freshest.observedAt)}`
+    ? `Freshest reading: ${freshest.siteId} at ${clockTime(freshest.observedAt)} (${formatRelativeAge(freshest.observedAt).label})`
     : null;
 
   return (
@@ -345,7 +465,16 @@ export function App() {
 
       {page === "survey" && (
         <article className="panel" style={{ marginTop: 14 }}>
-          <h2>What the repository records from USGS</h2>
+          <div className="nav-header">
+            <h2>What the repository records from USGS</h2>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setPage(null)}
+            >
+              Close notes
+            </button>
+          </div>
           <p>
             This is not a new survey and not a mine plan. The live console is
             stream discharge, parameter 00060. The notes below are the USGS
@@ -404,7 +533,17 @@ export function App() {
             and TreasuRY open the ConservatoRY note. ArboRY is not a button.
             That spelling was withdrawn.
           </p>
-          <pre className="prose">{civic.body}</pre>
+          {civicState === "loading" && (
+            <p className="muted mono" role="status" aria-live="polite">
+              ◆ Loading repository draft…
+            </p>
+          )}
+          {civicState === "error" && (
+            <p className="warn" role="alert">
+              ▲ Could not load draft text.
+            </p>
+          )}
+          {civicBody != null && <pre className="prose">{civicBody}</pre>}
         </article>
       )}
 
@@ -427,7 +566,7 @@ export function App() {
               {showMap ? "Hide map" : "Load map"}
             </button>
           </div>
-          <span className="mono muted">
+          <span className="mono muted" role="status" aria-live="polite">
             {status === "ready"
               ? `Showing ${visible.length} of ${stations.length} stations in this response`
               : `Feed: ${status}`}
@@ -435,13 +574,22 @@ export function App() {
         </div>
 
         {status === "error" && (
-          <p className="warn" role="alert">
-            ▲ Inventory request failed ({error}). No cached inventory is being
-            shown as fresh.
-          </p>
+          <div className="warn" role="alert">
+            <span>
+              ▲ Inventory request failed ({error}). No cached inventory is being
+              shown as fresh.{" "}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void load()}
+            >
+              Retry
+            </button>
+          </div>
         )}
         {status === "loading" && (
-          <p role="status" className="muted mono">
+          <p role="status" aria-live="polite" className="muted mono">
             ◆ Loading the USGS Arkansas stream-discharge inventory…
           </p>
         )}
@@ -494,9 +642,7 @@ export function App() {
             </button>
             <ul
               className="list"
-              role="listbox"
               aria-label="Stations"
-              tabIndex={0}
               onKeyDown={onListKey}
             >
               {visible.map((row) => {
@@ -505,8 +651,12 @@ export function App() {
                   <li key={row.siteId}>
                     <button
                       type="button"
-                      role="option"
-                      aria-selected={isSelected}
+                      data-site-id={row.siteId}
+                      aria-current={isSelected ? "true" : undefined}
+                      ref={(el) => {
+                        if (el) stationButtonsRef.current.set(row.siteId, el);
+                        else stationButtonsRef.current.delete(row.siteId);
+                      }}
                       onClick={() => choose(row.siteId)}
                     >
                       <span className="station-line">
@@ -539,7 +689,7 @@ export function App() {
               })}
             </ul>
             {status === "ready" && visible.length === 0 && (
-              <p className="muted">
+              <p className="muted" role="status" aria-live="polite">
                 No stations match. Reset filters restores the inventory.
               </p>
             )}
@@ -600,12 +750,20 @@ export function App() {
                       </p>
                     )}
                     <p style={{ margin: "6px 0 0" }}>
-                      Observed {clockTime(selected.observedAt)}. Qualifiers:{" "}
+                      Observed {clockTime(selected.observedAt)}
+                      {selectedAge ? ` (${selectedAge.label})` : ""}. Qualifiers:{" "}
                       <span className="mono">
                         {selected.qualifiers.join(", ") || "none"}
                       </span>
                       .
                     </p>
+                    {selectedAge?.isStale && (
+                      <p style={{ margin: "6px 0 0" }}>
+                        <span className="badge badge-warn">
+                          ▲ stale reading (&gt;2h old)
+                        </span>
+                      </p>
+                    )}
                     <p className="muted mono" style={{ margin: "4px 0 0" }}>
                       Retrieved {clockTime(retrievedAt)}. A pin does not mean
                       this reading is current.
@@ -613,6 +771,7 @@ export function App() {
                   </div>
                   <p>
                     <a
+                      className="ext-link"
                       href={sourceUrl(selected.siteId)}
                       target="_blank"
                       rel="noreferrer"
@@ -672,13 +831,30 @@ export function App() {
                       Add to comparison
                     </button>
                   </div>
-                  <p className="muted" style={{ marginTop: 12 }}>
+                  <p
+                    className="muted"
+                    style={{ marginTop: 12 }}
+                    role="status"
+                    aria-live="polite"
+                  >
                     History window <span className="mono">{period}</span>.{" "}
                     {historyState === "stale" &&
-                      "The refresh failed. The line still on screen is the previous fetch, not a new reading."}{" "}
+                      "The refresh failed. The line still on screen is the previous fetch for this station, not a new reading."}{" "}
                     {historyState === "error" &&
                       "History request failed. No line is shown."}{" "}
                     {historyState === "loading" && "Loading history…"}
+                    {historyState === "error" && (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="texty"
+                          onClick={() => setHistoryReload((n) => n + 1)}
+                        >
+                          Retry history
+                        </button>
+                      </>
+                    )}
                   </p>
                   {historyState !== "error" && (
                     <Chart points={history} unit={selected.unit} />
@@ -687,7 +863,7 @@ export function App() {
                     <label style={{ display: "block", marginTop: 10 }}>
                       <span className="muted">Move through this window</span>
                       <input
-                        style={{ width: "100%", marginTop: 4 }}
+                        className="scrub-range"
                         type="range"
                         min={0}
                         max={numericHistory.length - 1}
@@ -822,14 +998,14 @@ export function App() {
       <footer>
         <p role="status">
           Feed status: <span className="mono">{status}</span>. Last inventory
-          retrieval: <span className="mono">{retrievedAt ? clockTime(retrievedAt) : "not yet"}</span>.
+          response: <span className="mono">{clockTime(retrievedAt)}</span>.
         </p>
         <p>
-          Map tiles &copy; OpenStreetMap contributors (ODbL). Discharge from
-          USGS Water Services, parameter 00060 (U.S. Government public domain).
-          Qualifier <span className="mono">P</span> means provisional.
+          Source: USGS Water Services, instantaneous values, parameter{" "}
+          <span className="mono">00060</span>, Arkansas. Readings stay
+          provisional until USGS says otherwise. This page does not claim a
+          statewide total, a health score, a flood warning, or a trend.
         </p>
-        <p>Natural State · Arkansas Orchard · &copy; 2026 RWY</p>
       </footer>
     </div>
   );
