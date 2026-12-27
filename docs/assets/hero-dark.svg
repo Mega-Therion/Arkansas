@@ -1,0 +1,121 @@
+<!-- SEAL_APPROVED=false: geometric Diamond Foundation placeholder only; no Hebrew/Chi-Rho/seal glyphs -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 480" width="1280" height="480" role="img" aria-labelledby="ar-hero-dark-title ar-hero-dark-desc">
+  <title id="ar-hero-dark-title">Arkansas — The Arkansas Orchard</title>
+  <desc id="ar-hero-dark-desc">Civic and energy infrastructure blueprint for Arkansas: orchard canopy geometry over an Arkansas state-outline meridian lattice, paired with USGS stream-discharge observations.</desc>
+  <defs>
+    <linearGradient id="bgD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1714"/>
+      <stop offset="100%" stop-color="#14231D"/>
+    </linearGradient>
+    <linearGradient id="stateFillD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172A23"/>
+      <stop offset="100%" stop-color="#1E362D"/>
+    </linearGradient>
+    <linearGradient id="riverD" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#89B4C7"/>
+      <stop offset="100%" stop-color="#5DA889"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Base ledger canvas -->
+  <rect width="1280" height="480" rx="16" fill="url(#bgD)"/>
+  <rect x="16" y="16" width="1248" height="448" rx="12" fill="none" stroke="#284036" stroke-width="1"/>
+
+  <!-- Subtle civic meridian coordinate grid (right architectural plate) -->
+  <g stroke="#22362E" stroke-width="1" opacity="0.9">
+    <line x1="640" y1="40" x2="640" y2="440"/>
+    <line x1="740" y1="40" x2="740" y2="440"/>
+    <line x1="840" y1="40" x2="840" y2="440"/>
+    <line x1="940" y1="40" x2="940" y2="440"/>
+    <line x1="1040" y1="40" x2="1040" y2="440"/>
+    <line x1="1140" y1="40" x2="1140" y2="440"/>
+    <line x1="610" y1="90" x2="1220" y2="90"/>
+    <line x1="610" y1="165" x2="1220" y2="165"/>
+    <line x1="610" y1="240" x2="1220" y2="240"/>
+    <line x1="610" y1="315" x2="1220" y2="315"/>
+    <line x1="610" y1="390" x2="1220" y2="390"/>
+  </g>
+
+  <!-- Meridian labels -->
+  <g fill="#9BB5A8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" letter-spacing="0.06em">
+    <text x="646" y="56">94°W</text>
+    <text x="846" y="56">92°W</text>
+    <text x="1046" y="56">90°W</text>
+    <text x="1172" y="106">36°N</text>
+    <text x="1172" y="256">35°N</text>
+    <text x="1172" y="406">33°N</text>
+  </g>
+
+  <!-- Arkansas state-outline lattice polygon -->
+  <polygon
+    points="712,92 1118,92 1106,126 1126,154 1094,196 1068,242 1044,296 1022,334 1004,378 972,394 748,394 748,354 718,334 708,246 712,92"
+    fill="url(#stateFillD)"
+    stroke="#5DA889"
+    stroke-width="2"
+    stroke-linejoin="round"
+  />
+
+  <!-- Hydrological meridian curves (Arkansas River + Ouachita basin) -->
+  <path d="M 710,188 C 778,196 842,222 904,254 S 998,312 1034,342" fill="none" stroke="url(#riverD)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M 728,272 C 772,276 808,302 838,340 S 868,378 886,394" fill="none" stroke="#89B4C7" stroke-width="2" stroke-dasharray="6 5" stroke-linecap="round"/>
+
+  <!-- Orchard canopy geometry anchored on the 92°W meridian -->
+  <g fill="none" stroke-linecap="round">
+    <line x1="890" y1="352" x2="890" y2="144" stroke="#6AC09C" stroke-width="2.5"/>
+    <path d="M 890,292 C 845,286 812,268 784,242" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 890,292 C 935,286 968,268 996,242" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 890,234 C 848,226 816,204 794,178" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 890,234 C 932,226 964,204 986,178" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 890,178 C 864,166 846,150 834,132" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 890,178 C 916,166 934,150 946,132" stroke="#6AC09C" stroke-width="2"/>
+    <path d="M 762,248 A 144,126 0 0 1 1018,248" stroke="#DFBA6A" stroke-width="1.25" stroke-dasharray="3 5" opacity="0.85"/>
+  </g>
+
+  <!-- Canopy nodes: shape + hue -->
+  <g fill="#6AC09C" stroke="#0E1714" stroke-width="2">
+    <circle cx="784" cy="242" r="6"/>
+    <circle cx="996" cy="242" r="6"/>
+    <circle cx="794" cy="178" r="6"/>
+    <circle cx="986" cy="178" r="6"/>
+    <circle cx="834" cy="132" r="5.5"/>
+    <circle cx="946" cy="132" r="5.5"/>
+  </g>
+  <g fill="#DFBA6A" stroke="#0E1714" stroke-width="2">
+    <polygon points="890,132 898,140 890,148 882,140"/>
+    <polygon points="890,342 900,352 890,362 880,352"/>
+  </g>
+  <circle cx="890" cy="352" r="18" fill="none" stroke="#DFBA6A" stroke-width="1.25" opacity="0.75"/>
+
+  <!-- Left civic-ledger typography column -->
+  <g>
+    <!-- SEAL_APPROVED=false 18x18 geometric placeholder mark -->
+    <g transform="translate(64, 72)" aria-hidden="true">
+      <polygon points="9,0 18,9 9,18 0,9" fill="none" stroke="#DFBA6A" stroke-width="1.75"/>
+      <polygon points="9,4 14,9 9,14 4,9" fill="#6AC09C"/>
+    </g>
+    <text x="94" y="86" fill="#A8C2B5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" letter-spacing="0.14em">NATURAL STATE · ARKANSAS ORCHARD</text>
+
+    <text x="64" y="168" fill="#EDEAE0" font-family="'Iowan Old Style', Palatino, Georgia, serif" font-size="58" font-weight="700" letter-spacing="-0.02em">Arkansas</text>
+    <line x1="64" y1="194" x2="188" y2="194" stroke="#DFBA6A" stroke-width="2.5"/>
+
+    <text x="64" y="236" fill="#D4E2DA" font-family="'Iowan Old Style', Palatino, Georgia, serif" font-size="21">Civic drafts, energy infrastructure,</text>
+    <text x="64" y="266" fill="#D4E2DA" font-family="'Iowan Old Style', Palatino, Georgia, serif" font-size="21">and live USGS stream discharge.</text>
+
+    <text x="64" y="314" fill="#A8C2B5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">PRE-FILING DRAFTS · USGS 00060 PROVISIONAL FEED · ZERO PAID APIS</text>
+
+    <!-- Documented shape + hue legend (never color alone) -->
+    <g transform="translate(64, 362)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#D4E2DA">
+      <polygon points="6,1 12,7 6,13 0,7" fill="#DFBA6A"/>
+      <text x="20" y="11">Diamond meridian (datum)</text>
+
+      <circle cx="236" cy="7" r="5" fill="#6AC09C"/>
+      <text x="250" y="11">Orchard canopy &amp; gauges</text>
+
+      <line x1="0" y1="34" x2="16" y2="34" stroke="#89B4C7" stroke-width="2.5"/>
+      <text x="24" y="38">Hydrological meridian</text>
+
+      <line x1="230" y1="34" x2="246" y2="34" stroke="#89B4C7" stroke-width="2" stroke-dasharray="4 3"/>
+      <text x="254" y="38">Ouachita basin corridor</text>
+    </g>
+  </g>
+</svg>

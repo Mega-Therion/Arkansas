@@ -3,6 +3,13 @@
 
 # Arkansas
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+  <img alt="Arkansas — The Arkansas Orchard: orchard canopy geometry over an Arkansas state-outline meridian lattice, civic drafts, energy infrastructure, and live USGS stream discharge." src="docs/assets/hero-light.svg" width="100%">
+</picture>
+
+
 > **Drafts, not filings.** The bills and dockets in this repository are pre-filing drafts. They are not enacted law and they are not a filed legislative docket. The commercial plan remains in this same tree. This change does not move it.
 
 
@@ -31,6 +38,22 @@ grow.
 > standing on. Not fragile. Not see-through. Perfect clarity, and you can inspect it from any
 > side. *("Diamond Foundation" supersedes an earlier working name, "Glass Foundation" — renamed
 > 2026, kept here for provenance since some source docs still use the old name.)*
+
+
+## Quickstart & Architecture
+
+| Surface | Path | Role | Verification |
+|---|---|---|---|
+| **Water Console (Vercel live)** | `water-console/` | React + Vite + TypeScript USGS `00060` stream-discharge console & civic draft reader | `cd water-console && npm ci && npm test && npm run build` |
+| **Hero Plates** | `docs/assets/hero-{light,dark}.svg` | Zero-network light/dark Arkansas Orchard SVG hero (`<=12 KB`, `SEAL_APPROVED=false`) | `python3 docs/assets/verify_hero.py` |
+| **Design System** | `design-system/` | Natural State Sovereign Design System reference showcase | `cd design-system && npm ci && npm run build && npm run check:dist` |
+| **Civic Drafts (CC BY 4.0)** | `civic/` | Pre-filing legislative drafts & APSC docket analyses | Read-only markdown & PDFs |
+| **Commercial Blueprint (All Rights Reserved)** | `commercial/`, `wholonomy/` | Infrastructure & governance specs | See [`LICENSE`](LICENSE) & [`docs/LICENSES.md`](docs/LICENSES.md) |
+
+```bash
+# Run the live Water Console locally (zero API keys required)
+cd water-console && npm ci && npm run dev
+```
 
 ## The tree
 

@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { OrchardHero } from "./OrchardHero";
 import { StationMap } from "./StationMap";
 import { civicPages } from "./civic";
 import {
@@ -50,37 +51,46 @@ async function getJson(url: string) {
   return response.json();
 }
 
-function Chart({ points }: { points: HistoryPoint[] }) {
+function Chart({ points, unit }: { points: HistoryPoint[]; unit: string }) {
   const values = points
     .filter((p) => p.valueCfs != null)
     .map((p) => p.valueCfs as number);
   if (values.length < 2)
-    return <p>Not enough numeric points in this window.</p>;
+    return <p className="muted">Not enough numeric points in this window.</p>;
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
-  const d = values
-    .map((v, i) => {
-      const x = (i / (values.length - 1)) * 100;
-      const y = 100 - ((v - min) / span) * 100;
-      return `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
-    })
+  const coords = values.map((v, i) => {
+    const x = (i / (values.length - 1)) * 100;
+    const y = 96 - ((v - min) / span) * 90;
+    return [x, y] as const;
+  });
+  const d = coords
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`)
     .join(" ");
+  const area = `${d} L100,100 L0,100 Z`;
   return (
-    <svg
-      className="chart"
-      viewBox="0 0 100 100"
-      role="img"
-      aria-label="Discharge over the requested window. The line is the numeric points only."
-    >
-      <path
-        d={d}
-        fill="none"
-        stroke="#1e3a2f"
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
+    <div className="chart-wrap">
+      <div className="chart-meta mono">
+        <span>
+          Min: {min.toLocaleString()} {unit}
+        </span>
+        <span>{values.length} numeric points</span>
+        <span>
+          Max: {max.toLocaleString()} {unit}
+        </span>
+      </div>
+      <svg
+        className="chart"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`Discharge over the requested window, from ${min} to ${max} ${unit}. The line is the numeric points only.`}
+      >
+        <path d={area} className="chart-area" />
+        <path d={d} className="chart-line" />
+      </svg>
+    </div>
   );
 }
 
@@ -106,7 +116,16 @@ export function App() {
   const [compare, setCompare] = useState<string[]>([]);
   const [page, setPage] = useState<string | null>(null);
   const [scrub, setScrub] = useState(0);
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [copied, setCopied] = useState(false);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ) {
+      return "dark";
+    }
+    return "light";
+  });
   const [watch, setWatch] = useState<string[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("ns-watch") || "[]");
@@ -178,6 +197,7 @@ export function App() {
   function choose(siteId: string) {
     setSelectedId(siteId);
     setUnknown(null);
+    setCopied(false);
     const url = `${window.location.pathname}${window.location.search}#site=${siteId}`;
     window.history.replaceState(null, "", url);
     document.getElementById("console")?.focus();
@@ -204,6 +224,7 @@ export function App() {
 
   function onListKey(event: KeyboardEvent<HTMLUListElement>) {
     const ids = visible.map((row) => row.siteId);
+    if (!ids.length) return;
     const index = Math.max(0, ids.indexOf(selectedId ?? ""));
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -257,52 +278,73 @@ export function App() {
   const scrubPoint =
     numericHistory[Math.min(scrub, Math.max(0, numericHistory.length - 1))];
 
+  const freshestLabel = freshest
+    ? `Freshest reading: ${freshest.siteId} at ${clockTime(freshest.observedAt)}`
+    : null;
+
   return (
     <div className="wrap">
-      <header className="hero">
-        <p className="mono">Natural State</p>
-        <h1>Arkansas, measured where water moves.</h1>
-        <svg className="flow" viewBox="0 0 400 28" aria-hidden="true">
-          <path d="M0 18 C 40 6, 80 26, 120 14 S 200 4, 240 16 320 26, 400 12" />
-        </svg>
-        <p>
-          This page shows USGS stream-discharge observations for Arkansas
-          stations. It serves anyone checking a single station. It does not
-          claim a statewide total, a health score, a flood warning, or a trend.
-        </p>
-        <p>
-          The water console is the front door. The civic drafts already in the
-          repository are the second door. They are drafts, not statutes.
-        </p>
-        {freshest && (
-          <p className="mono">
-            Freshest numeric reading in this response: {freshest.siteId} at{" "}
-            {clockTime(freshest.observedAt)}. Inventory count {stations.length}.
-            This is not a statewide discharge total.
-          </p>
-        )}
-      </header>
-      <div className="row drafts">
-        <button type="button" onClick={() => setPage(null)}>
-          Console
-        </button>
-        {civicPages.map((item) => (
-          <button type="button" key={item.id} onClick={() => setPage(item.id)}>
-            {item.title}
+      <a className="skip-link" href="#main-content">
+        Skip to water console
+      </a>
+
+      <OrchardHero
+        status={status}
+        stationCount={stations.length}
+        freshestLabel={freshestLabel}
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((mode) => (mode === "light" ? "dark" : "light"))
+        }
+        onJumpConsole={() => {
+          setPage(null);
+          document.getElementById("main-content")?.scrollIntoView();
+        }}
+        onOpenDrafts={() => {
+          setPage("armaws");
+          document.getElementById("drafts-nav")?.scrollIntoView();
+        }}
+      />
+
+      <nav className="nav-strip" id="drafts-nav" aria-label="Console and civic drafts">
+        <div className="nav-header">
+          <span className="mono muted">
+            Front door: Water Console · Second door: Pre-filing repository drafts
+          </span>
+          <button
+            type="button"
+            className="texty"
+            aria-pressed={page === "survey"}
+            onClick={() => setPage(page === "survey" ? null : "survey")}
+          >
+            USGS notes
           </button>
-        ))}
-      </div>
-      <p>
-        <button
-          type="button"
-          className="texty"
-          onClick={() => setPage("survey")}
-        >
-          USGS notes
-        </button>
-      </p>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className={`btn btn-sm ${page === null ? "btn-active" : ""}`}
+            aria-pressed={page === null}
+            onClick={() => setPage(null)}
+          >
+            Console
+          </button>
+          {civicPages.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={`btn btn-sm ${page === item.id ? "btn-active" : ""}`}
+              aria-pressed={page === item.id}
+              onClick={() => setPage(item.id)}
+            >
+              {item.title}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       {page === "survey" && (
-        <article className="panel">
+        <article className="panel" style={{ marginTop: 14 }}>
           <h2>What the repository records from USGS</h2>
           <p>
             This is not a new survey and not a mine plan. The live console is
@@ -339,10 +381,20 @@ export function App() {
           </p>
         </article>
       )}
+
       {civic && (
-        <article className="panel">
-          <h2>{civic.title}</h2>
-          <p>
+        <article className="panel" style={{ marginTop: 14 }}>
+          <div className="nav-header">
+            <h2>{civic.title}</h2>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setPage(null)}
+            >
+              Close draft
+            </button>
+          </div>
+          <p className="muted">
             Text copied from the repository file. It is a draft, not enacted
             law. The infant act is AINSA. The license act is DL-ACCESS. RSF is
             the Rate Stabilization Fund. 5D-EFS is 5-dimensional encoded fused
@@ -355,319 +407,429 @@ export function App() {
           <pre className="prose">{civic.body}</pre>
         </article>
       )}
-      <div className="row" style={{ marginTop: 12 }}>
-        <button
-          type="button"
-          onClick={() =>
-            setTheme((mode) => (mode === "light" ? "dark" : "light"))
-          }
-        >
-          {theme === "light" ? "Dark" : "Light"}
-        </button>
-        <button type="button" onClick={() => void load()}>
-          Refresh inventory
-        </button>
-        <button type="button" onClick={() => setShowMap(true)}>
-          Load map
-        </button>
-        <span className="mono">
-          {status === "ready"
-            ? `${stations.length} stations in this response`
-            : status}
-        </span>
-      </div>
-      {status === "error" && (
-        <p className="warn" role="alert">
-          Inventory request failed ({error}). No cached inventory is being shown
-          as fresh.
-        </p>
-      )}
-      {status === "loading" && <p role="status">Loading the USGS inventory.</p>}
-      <div className="grid">
-        <section className="panel">
-          <div className="filters">
-            <label>
-              Search name or USGS id
-              <input value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <label>
-              County code
-              <select
-                value={county}
-                onChange={(e) => setCounty(e.target.value)}
-              >
-                <option value="">All</option>
-                {counties.map((code) => (
-                  <option key={code}>{code}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              HUC prefix{" "}
-              <select value={huc} onChange={(e) => setHuc(e.target.value)}>
-                <option value="">All</option>
-                {hucs.map((code) => (
-                  <option key={code}>{code}</option>
-                ))}
-              </select>
-            </label>
+
+      <main id="main-content">
+        <div className="toolbar">
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void load()}
+            >
+              Refresh inventory
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${showMap ? "btn-active" : ""}`}
+              aria-pressed={showMap}
+              onClick={() => setShowMap((open) => !open)}
+            >
+              {showMap ? "Hide map" : "Load map"}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              setCounty("");
-              setHuc("");
-            }}
-          >
-            Reset
-          </button>
-          <ul
-            className="list"
-            role="listbox"
-            aria-label="Stations"
-            tabIndex={0}
-            onKeyDown={onListKey}
-          >
-            {visible.map((row) => (
-              <li key={row.siteId}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={row.siteId === selectedId}
-                  onClick={() => choose(row.siteId)}
+          <span className="mono muted">
+            {status === "ready"
+              ? `Showing ${visible.length} of ${stations.length} stations in this response`
+              : `Feed: ${status}`}
+          </span>
+        </div>
+
+        {status === "error" && (
+          <p className="warn" role="alert">
+            ▲ Inventory request failed ({error}). No cached inventory is being
+            shown as fresh.
+          </p>
+        )}
+        {status === "loading" && (
+          <p role="status" className="muted mono">
+            ◆ Loading the USGS Arkansas stream-discharge inventory…
+          </p>
+        )}
+
+        <div className="grid">
+          <section className="panel" aria-label="Station inventory">
+            <h2>Stations</h2>
+            <div className="filters">
+              <label>
+                Search name or USGS ID
+                <input
+                  type="search"
+                  placeholder="e.g. Ouachita or 07356000"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+              <label>
+                County code
+                <select
+                  value={county}
+                  onChange={(e) => setCounty(e.target.value)}
                 >
-                  <span className="mono">{row.siteId}</span> {row.name}
-                  {!hasCoordinates(row) && (
-                    <span className="badge"> no coordinates</span>
-                  )}
-                  {row.valueCfs == null && (
-                    <span className="badge"> no reading</span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {status === "ready" && visible.length === 0 && (
-            <p>No stations match. Reset restores the inventory.</p>
-          )}
-        </section>
-        <section>
-          {showMap && !mapError && (
-            <StationMap
-              stations={visible}
-              selectedId={selectedId}
-              onSelect={choose}
-              onFail={setMapError}
-            />
-          )}
-          {mapError && (
-            <p className="warn" role="alert">
-              Map unavailable ({mapError}). The list still selects stations.
-            </p>
-          )}
-          {!showMap && (
-            <p>
-              The map stays unloaded until you ask for it. Pins use only
-              coordinates USGS sent.
-            </p>
-          )}
-          <article className="panel" id="console" tabIndex={-1}>
-            <h2>Observation</h2>
-            {unknown && (
-              <p className="warn" role="alert">
-                Station {unknown} is not in this inventory. Pick one from the
-                list.
+                  <option value="">All counties</option>
+                  {counties.map((code) => (
+                    <option key={code}>{code}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                HUC prefix
+                <select value={huc} onChange={(e) => setHuc(e.target.value)}>
+                  <option value="">All basins</option>
+                  {hucs.map((code) => (
+                    <option key={code}>{code}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setQuery("");
+                setCounty("");
+                setHuc("");
+              }}
+            >
+              Reset filters
+            </button>
+            <ul
+              className="list"
+              role="listbox"
+              aria-label="Stations"
+              tabIndex={0}
+              onKeyDown={onListKey}
+            >
+              {visible.map((row) => {
+                const isSelected = row.siteId === selectedId;
+                return (
+                  <li key={row.siteId}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => choose(row.siteId)}
+                    >
+                      <span className="station-line">
+                        <span className="mono">
+                          {isSelected ? "◆ " : "● "}
+                          {row.siteId}
+                        </span>
+                        {row.valueCfs != null && (
+                          <span className="mono muted">
+                            {row.valueCfs.toLocaleString()} {row.unit}
+                          </span>
+                        )}
+                      </span>
+                      <span className="station-name">{row.name}</span>
+                      {(!hasCoordinates(row) || row.valueCfs == null) && (
+                        <span className="badge-row">
+                          {!hasCoordinates(row) && (
+                            <span className="badge">◇ no coordinates</span>
+                          )}
+                          {row.valueCfs == null && (
+                            <span className="badge badge-warn">
+                              ▲ no reading
+                            </span>
+                          )}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {status === "ready" && visible.length === 0 && (
+              <p className="muted">
+                No stations match. Reset filters restores the inventory.
               </p>
             )}
-            {!selected && <p>No station selected.</p>}
-            {selected && (
-              <>
-                <h3>{selected.name}</h3>
-                <p className="mono">
-                  {selected.siteId} · county{" "}
-                  {selected.countyCd ?? "not provided"} · HUC{" "}
-                  {selected.hucCd ?? "not provided"}
+          </section>
+
+          <section>
+            {showMap && !mapError && (
+              <StationMap
+                stations={visible}
+                selectedId={selectedId}
+                onSelect={choose}
+                onFail={setMapError}
+              />
+            )}
+            {mapError && (
+              <p className="warn" role="alert">
+                ▲ Map unavailable ({mapError}). The list still selects stations.
+              </p>
+            )}
+            {!showMap && (
+              <p className="muted" style={{ marginTop: 0 }}>
+                The map stays unloaded until you ask for it. Pins use only
+                coordinates USGS sent.
+              </p>
+            )}
+            <article className="panel" id="console" tabIndex={-1}>
+              <h2>Observation</h2>
+              {unknown && (
+                <p className="warn" role="alert">
+                  ▲ Station {unknown} is not in this inventory. Pick one from
+                  the list.
                 </p>
-                <p>
-                  {selected.valueCfs == null
-                    ? "No numeric discharge in the latest value. Missing is not zero."
-                    : `${selected.valueCfs} ${selected.unit}`}
+              )}
+              {!selected && (
+                <p className="muted">
+                  Select any station from the list (or use Up/Down arrows) to
+                  inspect its latest USGS discharge reading and 7-day / 30-day
+                  window.
                 </p>
-                <p>
-                  Observed {clockTime(selected.observedAt)}. Qualifiers{" "}
-                  {selected.qualifiers.join(", ") || "none"}.
-                </p>
-                <p>
-                  Retrieved {retrievedAt}. A pin does not mean this reading is
-                  current.
-                </p>
-                <p>
-                  <a href={sourceUrl(selected.siteId)}>
-                    USGS monitoring location
-                  </a>
-                </p>
-                {!hasCoordinates(selected) && (
-                  <p>
-                    This station has no coordinates in the feed, so it is not on
-                    the map. It stays in the list.
+              )}
+              {selected && (
+                <>
+                  <h3>{selected.name}</h3>
+                  <p className="mono muted">
+                    {selected.siteId} · county{" "}
+                    {selected.countyCd ?? "not provided"} · HUC{" "}
+                    {selected.hucCd ?? "not provided"}
                   </p>
-                )}
-                <div className="row">
-                  <button type="button" onClick={() => setPeriod("P7D")}>
-                    7-day window
-                  </button>
-                  <button type="button" onClick={() => setPeriod("P30D")}>
-                    30-day window
-                  </button>
-                  <button type="button" onClick={csv}>
-                    Download this latest row as CSV
-                  </button>
+                  <div className="reading-box">
+                    <p className="reading-value">
+                      {selected.valueCfs == null
+                        ? "No numeric discharge in the latest value."
+                        : `${selected.valueCfs.toLocaleString()} ${selected.unit}`}
+                    </p>
+                    {selected.valueCfs == null && (
+                      <p className="muted" style={{ margin: 0 }}>
+                        Missing is not zero.
+                      </p>
+                    )}
+                    <p style={{ margin: "6px 0 0" }}>
+                      Observed {clockTime(selected.observedAt)}. Qualifiers:{" "}
+                      <span className="mono">
+                        {selected.qualifiers.join(", ") || "none"}
+                      </span>
+                      .
+                    </p>
+                    <p className="muted mono" style={{ margin: "4px 0 0" }}>
+                      Retrieved {clockTime(retrievedAt)}. A pin does not mean
+                      this reading is current.
+                    </p>
+                  </div>
+                  <p>
+                    <a
+                      href={sourceUrl(selected.siteId)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open USGS monitoring location ↗
+                    </a>
+                  </p>
+                  {!hasCoordinates(selected) && (
+                    <p className="muted">
+                      This station has no coordinates in the feed, so it is not
+                      on the map. It stays in the list.
+                    </p>
+                  )}
+                  <div className="row">
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${period === "P7D" ? "btn-active" : ""}`}
+                      aria-pressed={period === "P7D"}
+                      onClick={() => setPeriod("P7D")}
+                    >
+                      7-day window
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${period === "P30D" ? "btn-active" : ""}`}
+                      aria-pressed={period === "P30D"}
+                      onClick={() => setPeriod("P30D")}
+                    >
+                      30-day window
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={csv}>
+                      Download CSV
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(window.location.href)
+                          .then(() => setCopied(true))
+                          .catch(() => setCopied(false));
+                      }}
+                    >
+                      {copied ? "✓ Link copied" : "Copy station link"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        setCompare((ids) =>
+                          ids.includes(selected.siteId)
+                            ? ids
+                            : [...ids, selected.siteId].slice(-3),
+                        )
+                      }
+                    >
+                      Add to comparison
+                    </button>
+                  </div>
+                  <p className="muted" style={{ marginTop: 12 }}>
+                    History window <span className="mono">{period}</span>.{" "}
+                    {historyState === "stale" &&
+                      "The refresh failed. The line still on screen is the previous fetch, not a new reading."}{" "}
+                    {historyState === "error" &&
+                      "History request failed. No line is shown."}{" "}
+                    {historyState === "loading" && "Loading history…"}
+                  </p>
+                  {historyState !== "error" && (
+                    <Chart points={history} unit={selected.unit} />
+                  )}
+                  {numericHistory.length > 1 && (
+                    <label style={{ display: "block", marginTop: 10 }}>
+                      <span className="muted">Move through this window</span>
+                      <input
+                        style={{ width: "100%", marginTop: 4 }}
+                        type="range"
+                        min={0}
+                        max={numericHistory.length - 1}
+                        value={Math.min(scrub, numericHistory.length - 1)}
+                        onChange={(event) =>
+                          setScrub(Number(event.target.value))
+                        }
+                      />
+                    </label>
+                  )}
+                  {scrubPoint && (
+                    <p className="mono muted">
+                      At {clockTime(scrubPoint.t)}:{" "}
+                      {scrubPoint.valueCfs?.toLocaleString()} {selected.unit}.
+                      This is one point in the fetched window, not a forecast.
+                    </p>
+                  )}
+                  {story && (
+                    <div>
+                      <h3>Three days from this station&apos;s fetched window</h3>
+                      <div className="story-grid">
+                        <div className="story-card">
+                          <span className="mono muted">Highest daily mean</span>
+                          <strong>
+                            {story.high.meanCfs.toFixed(1)} {selected.unit}
+                          </strong>
+                          <span className="mono muted">
+                            {story.high.day} ({story.high.n} pts)
+                          </span>
+                        </div>
+                        <div className="story-card">
+                          <span className="mono muted">Nearest median</span>
+                          <strong>
+                            {story.mid.meanCfs.toFixed(1)} {selected.unit}
+                          </strong>
+                          <span className="mono muted">
+                            {story.mid.day} ({story.mid.n} pts)
+                          </span>
+                        </div>
+                        <div className="story-card">
+                          <span className="mono muted">Lowest daily mean</span>
+                          <strong>
+                            {story.low.meanCfs.toFixed(1)} {selected.unit}
+                          </strong>
+                          <span className="mono muted">
+                            {story.low.day} ({story.low.n} pts)
+                          </span>
+                        </div>
+                      </div>
+                      <p className="muted">
+                        These are ranks inside the fetched window. They are not
+                        a flood warning, a drought declaration, or a trend.
+                      </p>
+                    </div>
+                  )}
                   <button
                     type="button"
+                    className="btn btn-sm"
                     onClick={() =>
-                      navigator.clipboard.writeText(window.location.href)
-                    }
-                  >
-                    Copy station link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCompare((ids) =>
+                      setWatch((ids) =>
                         ids.includes(selected.siteId)
-                          ? ids
-                          : [...ids, selected.siteId].slice(-3),
+                          ? ids.filter((id) => id !== selected.siteId)
+                          : [...ids, selected.siteId],
                       )
                     }
                   >
-                    Add to comparison
+                    {watch.includes(selected.siteId)
+                      ? "Remove from this browser's list"
+                      : "Save on this browser"}
+                  </button>
+                </>
+              )}
+              {compared.length > 0 && (
+                <div style={{ marginTop: 16 }}>
+                  <h3>Comparison, latest value only</h3>
+                  <ul>
+                    {compared.map((row) => (
+                      <li key={row.siteId}>
+                        <span className="mono">{row.siteId}</span>:{" "}
+                        {row.valueCfs == null
+                          ? "no reading"
+                          : `${row.valueCfs.toLocaleString()} ${row.unit}`}{" "}
+                        at {clockTime(row.observedAt)}
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setCompare([])}
+                  >
+                    Clear comparison
                   </button>
                 </div>
-                <p>
-                  History window {period}.{" "}
-                  {historyState === "stale" &&
-                    "The refresh failed. The line still on screen is the previous fetch, not a new reading."}{" "}
-                  {historyState === "error" &&
-                    "History request failed. No line is shown."}{" "}
-                  {historyState === "loading" && "Loading history."}
-                </p>
-                {historyState !== "error" && <Chart points={history} />}
-                {numericHistory.length > 1 && (
-                  <label>
-                    Move through this window
-                    <input
-                      type="range"
-                      min={0}
-                      max={numericHistory.length - 1}
-                      value={Math.min(scrub, numericHistory.length - 1)}
-                      onChange={(event) => setScrub(Number(event.target.value))}
-                    />
-                  </label>
-                )}
-                {scrubPoint && (
-                  <p className="mono">
-                    At {scrubPoint.t}: {scrubPoint.valueCfs} {selected.unit}.
-                    This is one point in the fetched window, not a forecast.
-                  </p>
-                )}
-                {story && (
-                  <div>
-                    <h3>Three days from this station's fetched window</h3>
-                    <p>
-                      Highest daily mean {story.high.day}:{" "}
-                      {story.high.meanCfs.toFixed(1)} {selected.unit} (
-                      {story.high.n} points).
-                    </p>
-                    <p>
-                      Lowest daily mean {story.low.day}:{" "}
-                      {story.low.meanCfs.toFixed(1)} {selected.unit} (
-                      {story.low.n} points).
-                    </p>
-                    <p>
-                      Day nearest the median daily mean {story.mid.day}:{" "}
-                      {story.mid.meanCfs.toFixed(1)} {selected.unit} (
-                      {story.mid.n} points).
-                    </p>
-                    <p>
-                      These are ranks inside the fetched window. They are not a
-                      flood warning, a drought declaration, or a trend.
-                    </p>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setWatch((ids) =>
-                      ids.includes(selected.siteId)
-                        ? ids.filter((id) => id !== selected.siteId)
-                        : [...ids, selected.siteId],
-                    )
-                  }
-                >
-                  {watch.includes(selected.siteId)
-                    ? "Remove from this browser's list"
-                    : "Save on this browser"}
-                </button>
-              </>
-            )}
-            {compared.length > 0 && (
-              <div>
-                <h3>Comparison, latest value only</h3>
-                <ul>
-                  {compared.map((row) => (
-                    <li key={row.siteId}>
-                      {row.siteId}:{" "}
-                      {row.valueCfs == null
+              )}
+            </article>
+          </section>
+        </div>
+
+        {watch.length > 0 && (
+          <section className="panel" style={{ marginTop: 16 }}>
+            <h2>Saved on this browser</h2>
+            <p className="muted">
+              No email and no push are sent. The list stays in this browser
+              only.
+            </p>
+            <ul>
+              {watch.map((id) => {
+                const row = stations.find((station) => station.siteId === id);
+                return (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      className="texty mono"
+                      onClick={() => choose(id)}
+                    >
+                      {id}
+                    </button>{" "}
+                    {row
+                      ? row.valueCfs == null
                         ? "no reading"
-                        : `${row.valueCfs} ${row.unit}`}{" "}
-                      at {row.observedAt}
-                    </li>
-                  ))}
-                </ul>
-                <button type="button" onClick={() => setCompare([])}>
-                  Clear comparison
-                </button>
-              </div>
-            )}
-          </article>
-        </section>
-      </div>
-      {watch.length > 0 && (
-        <section className="panel">
-          <h2>Saved on this browser</h2>
-          <p>
-            No email and no push are sent. The list stays in this browser only.
-          </p>
-          <ul>
-            {watch.map((id) => {
-              const row = stations.find((station) => station.siteId === id);
-              return (
-                <li key={id}>
-                  <button type="button" onClick={() => choose(id)}>
-                    {id}
-                  </button>{" "}
-                  {row
-                    ? row.valueCfs == null
-                      ? "no reading"
-                      : `${row.valueCfs} ${row.unit} at ${row.observedAt}`
-                    : "not in the current inventory"}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+                        : `${row.valueCfs.toLocaleString()} ${row.unit} at ${clockTime(row.observedAt)}`
+                      : "not in the current inventory"}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </main>
+
       <footer>
         <p role="status">
-          Feed status {status}. Last inventory retrieval{" "}
-          {retrievedAt || "not yet"}.
+          Feed status: <span className="mono">{status}</span>. Last inventory
+          retrieval: <span className="mono">{retrievedAt ? clockTime(retrievedAt) : "not yet"}</span>.
         </p>
         <p>
-          Map tiles &copy; OpenStreetMap contributors. Discharge from USGS Water
-          Services, parameter 00060. Qualifier P means provisional.
+          Map tiles &copy; OpenStreetMap contributors (ODbL). Discharge from
+          USGS Water Services, parameter 00060 (U.S. Government public domain).
+          Qualifier <span className="mono">P</span> means provisional.
         </p>
-        <p>Mark · &copy; 2026 RWY</p>
+        <p>Natural State · Arkansas Orchard · &copy; 2026 RWY</p>
       </footer>
     </div>
   );

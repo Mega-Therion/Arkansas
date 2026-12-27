@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "design-system/**"
+      - "water-console/**"
+      - "docs/assets/**"
       - "vercel.json"
       - ".github/workflows/site-quality.yml"
       - ".github/dependabot.yml"
@@ -11,6 +13,8 @@ on:
     branches: [main]
     paths:
       - "design-system/**"
+      - "water-console/**"
+      - "docs/assets/**"
       - "vercel.json"
       - ".github/workflows/site-quality.yml"
       - ".github/dependabot.yml"
@@ -61,3 +65,29 @@ jobs:
           path: design-system/audit-report.json
           if-no-files-found: ignore
           retention-days: 14
+
+  water-console:
+    runs-on: [self-hosted, Linux, X64]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Verify hero SVG plates (fail-closed)
+        run: python3 docs/assets/verify_hero.py
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: water-console/package-lock.json
+      - name: Install locked dependencies
+        working-directory: water-console
+        run: npm ci
+      - name: Run unit tests
+        working-directory: water-console
+        run: npm test
+      - name: Type-check and build production bundle
+        working-directory: water-console
+        run: npm run build
+      - name: Block vulnerable production dependencies
+        working-directory: water-console
+        run: npm audit --omit=dev --audit-level=high
